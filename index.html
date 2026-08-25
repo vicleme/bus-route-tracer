@@ -1,0 +1,1142 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Traçador de Rotas de Ônibus</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg" />
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+<style>
+  :root{
+    --navy: #0b2340;
+    --navy-2: #12315c;
+    --paper: #f4f7f6;
+    --ink: #0b2340;
+    --ink-soft: #4a5a6b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin:0; padding:0; height:100%; font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: var(--paper); color: var(--ink); }
+  .app { display:flex; flex-direction:column; height:100vh; min-height:560px; }
+  .layout { flex: 1; display: flex; align-items: flex-start; min-height: 0; position: relative; }
+  #map { flex: 1; min-width: 0; align-self: stretch; }
+  .panel { width: 300px; flex: none; max-height: 100%; background: #fff; border-left: 1px solid #e3e8ee; padding: 14px; overflow-y: auto; }
+  .panel h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-soft); margin: 14px 0 8px; font-weight: 700; }
+  .panel h2:first-child { margin-top: 0; }
+  .group-tag { display:inline-block; font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px; margin-left: 6px; vertical-align: middle; background: #eef1f5; color: var(--ink-soft); }
+  .line-row { display:flex; align-items:flex-start; gap: 9px; padding: 7px 4px; border-radius: 8px; flex-wrap: wrap; }
+  .line-row:hover { background: #f7f9fb; }
+  .line-row input[type=checkbox] { margin-top: 3px; width: 15px; height: 15px; flex: none; cursor:pointer; }
+  .swatch { width: 14px; height: 14px; border-radius: 4px; flex: none; margin-top: 3px; box-shadow: 0 0 0 1px rgba(0,0,0,0.15); }
+  .line-text { font-size: 12.5px; line-height: 1.4; }
+  .line-text b { color: var(--ink); }
+  .line-sub { color: var(--ink-soft); font-size: 11px; display:block; margin-top:1px; }
+  .line-flag { font-size: 10px; font-weight: 700; display:inline-block; margin-top: 2px; }
+  .line-flag.reta { color: #b45309; }
+  .line-flag.manual { color: #7c3aed; }
+  .config-empty { font-size: 11.5px; color: #94a3b8; font-style: italic; margin: 4px 0 8px; }
+
+  /* ===== Cor por linha + ações (traçar / editar / excluir) ===== */
+  .swatch-wrap { position: relative; width: 16px; height: 16px; flex: none; margin-top: 3px; }
+  .swatch-display { display: block; width: 16px; height: 16px; border-radius: 4px; box-shadow: 0 0 0 1px rgba(0,0,0,0.15); pointer-events: none; }
+  .swatch-picker { position: absolute; inset: 0; width: 16px; height: 16px; opacity: 0; cursor: pointer; padding: 0; border: none; }
+  .line-row-actions { display:flex; gap: 6px; flex-wrap: wrap; width: 100%; margin: 4px 0 0 23px; }
+  .mini-btn { font-size: 10.5px; font-weight: 600; padding: 3px 8px; border-radius: 6px; border: 1px solid #d7dee6; background: #f7f9fb; color: var(--ink-soft); cursor: pointer; }
+  .mini-btn:hover { background: #eef2f6; }
+  .mini-btn.draw-active { background: var(--navy); color: #fff; border-color: var(--navy); }
+  .mini-btn.primary { background: var(--navy); color: #fff; border-color: var(--navy); }
+  .mini-btn.primary:hover { background: var(--navy-2); }
+
+  /* ===== Barra de desenho / marcação (aparece no mapa) ===== */
+  .draw-toolbar {
+    position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 1000;
+    background: rgba(11,35,64,0.95); color: #fff; border-radius: 12px; padding: 10px 14px;
+    box-shadow: 0 4px 18px rgba(0,0,0,0.28); font-size: 12px; display: none;
+    max-width: 92%; text-align: center;
+  }
+  .draw-toolbar.visible { display: block; }
+  .draw-toolbar .dt-title { font-weight: 700; margin-bottom: 4px; }
+  .draw-toolbar .dt-hint { color: #cfe0f5; font-size: 11px; margin-bottom: 8px; }
+  .draw-toolbar .dt-buttons { display:flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+  .draw-toolbar button {
+    background: rgba(255,255,255,0.14); color:#fff; border: 1px solid rgba(255,255,255,0.35);
+    padding: 5px 10px; border-radius: 7px; font-size: 11.5px; font-weight:600; cursor:pointer;
+  }
+  .draw-toolbar button:hover { background: rgba(255,255,255,0.26); }
+  .draw-toolbar button.primary { background: #fff; color: var(--navy); }
+  .draw-toolbar button.primary:hover { background: #e8edf3; }
+  .draw-toolbar button:disabled { opacity: 0.45; cursor: default; }
+  #map.drawing-cursor, #map.picking-cursor { cursor: crosshair; }
+  .leaflet-popup-content { font-size: 12.5px; line-height: 1.4; }
+  .leaflet-popup-content b { color: var(--navy); }
+
+  /* ===== Controle flutuante (canto inferior esquerdo) ===== */
+  .float-control {
+    position: absolute; left: 14px; bottom: 14px; z-index: 1000;
+    background: rgba(11,35,64,0.94); color: #fff; border-radius: 12px;
+    box-shadow: 0 4px 18px rgba(0,0,0,0.28);
+    font-size: 12px; overflow: hidden;
+    transition: width 0.18s ease;
+  }
+  .float-control.collapsed .float-body { display: none; }
+  .float-toggle {
+    display:flex; align-items:center; gap: 8px; padding: 9px 12px;
+    cursor: pointer; user-select: none; white-space: nowrap;
+  }
+  .float-toggle .icon-bus { font-size: 15px; }
+  .float-toggle .caret { margin-left: 4px; font-size: 10px; opacity: 0.75; transition: transform 0.15s ease; }
+  .float-control.collapsed .caret { transform: rotate(-90deg); }
+  .float-body { padding: 0 12px 12px; max-width: 260px; }
+  .float-body p { margin: 0 0 8px; font-size: 11px; color: #c9d6e6; line-height: 1.4; }
+  .quick-filters { display:flex; gap: 6px; margin-bottom: 8px; }
+  .filter-btn {
+    flex: 1; background: rgba(255,255,255,0.1); color:#fff; border: 1px solid rgba(255,255,255,0.3);
+    padding: 5px 6px; border-radius: 7px; font-size: 10.5px; font-weight:600; cursor:pointer;
+  }
+  .filter-btn:hover { background: rgba(255,255,255,0.22); }
+  .filter-btn.active { background: #fff; color: var(--navy); border-color: #fff; }
+  .export-btn {
+    display:inline-flex; align-items:center; gap:6px;
+    background: rgba(255,255,255,0.14); color:#fff; border: 1px solid rgba(255,255,255,0.35);
+    padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight:600; cursor:pointer;
+    width: 100%; justify-content: center;
+  }
+  .export-btn:hover { background: rgba(255,255,255,0.24); }
+  .export-btn:disabled { opacity: 0.6; cursor: default; }
+  .backup-row { display:flex; gap: 6px; margin-top: 7px; }
+  .backup-row .backup-btn { font-size: 10.5px; padding: 6px 8px; }
+  #route-status { display:block; margin-top: 7px; font-size: 11px; color: #cfe0f5; min-height: 14px; }
+
+  /* ===== Configuração (locais e linhas) ===== */
+  .config-section { margin-bottom: 8px; border-bottom: 1px solid #e3e8ee; padding-bottom: 8px; }
+  .config-toggle { display:flex; align-items:center; justify-content:space-between; cursor:pointer; padding:4px 2px; font-size:11px; text-transform:uppercase; letter-spacing:0.06em; font-weight:700; color:var(--ink-soft); user-select:none; }
+  .config-toggle .caret { transition: transform 0.15s ease; }
+  .config-section.collapsed .config-body { display:none; }
+  .config-section.collapsed .config-toggle .caret { transform: rotate(-90deg); }
+  .place-row { border:1px solid #e3e8ee; border-radius:8px; padding:8px; margin-bottom:8px; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+  .place-info { display:flex; flex-direction:column; font-size:12px; }
+  .place-label { font-weight:600; color:var(--ink); }
+  .place-label.placeholder { color:#94a3b8; font-weight:500; font-style:italic; }
+  .place-coords { color:var(--ink-soft); font-size:10.5px; }
+  .place-actions { display:flex; gap:6px; flex-wrap:wrap; }
+  .dirlabel-row { display:flex; gap:8px; margin-bottom:10px; }
+  .dirlabel-row input { flex:1; padding:6px 8px; border:1px solid #d7dee6; border-radius:8px; font-size:12px; }
+  #add-stop-btn, #add-line-btn { width: 100%; margin-top: 2px; }
+
+  /* ===== Modal genérico ===== */
+  .modal-overlay { position:fixed; inset:0; background:rgba(11,35,64,0.45); display:none; align-items:center; justify-content:center; z-index:2000; padding:16px; }
+  .modal-overlay.visible { display:flex; }
+  .modal-box { background:#fff; border-radius:14px; padding:20px; width:100%; max-width:360px; max-height:88vh; overflow-y:auto; box-shadow:0 10px 40px rgba(0,0,0,0.3); }
+  .modal-box h3 { margin:0 0 14px; font-size:15px; color:var(--navy); }
+  .modal-field { display:block; margin-bottom:12px; font-size:12px; color:var(--ink-soft); }
+  .modal-field span { display:block; margin-bottom:4px; font-weight:600; }
+  .modal-field input, .modal-field select { width:100%; padding:7px 9px; border:1px solid #d7dee6; border-radius:8px; font-size:13px; box-sizing:border-box; font-family: inherit; }
+  .modal-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
+
+  @media (max-width: 720px) {
+    .layout { flex-direction: column; }
+    .panel { width: 100%; border-left: none; border-top: 1px solid #e3e8ee; max-height: 46vh; }
+    #map { flex: 1 1 54vh; min-height: 280px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="layout">
+    <div id="map">
+      <div class="draw-toolbar" id="draw-toolbar">
+        <div class="dt-title" id="dt-title">Traçando linha</div>
+        <div class="dt-hint">Clique no mapa pra ir adicionando pontos, na ordem, do embarque até o desembarque. Arraste um ponto pra ajustar, clique nele pra remover.</div>
+        <div class="dt-buttons">
+          <button id="dt-undo">↩ Desfazer último ponto</button>
+          <button id="dt-clear">🗑 Limpar pontos</button>
+          <button id="dt-save" class="primary">💾 Salvar traçado</button>
+          <button id="dt-cancel">✕ Cancelar</button>
+        </div>
+      </div>
+      <div class="draw-toolbar" id="pick-hint">
+        <div class="dt-title">Marcando local no mapa</div>
+        <div class="dt-hint">Clique no mapa no ponto desejado.</div>
+        <div class="dt-buttons">
+          <button id="pick-hint-cancel" type="button">✕ Cancelar</button>
+        </div>
+      </div>
+      <div class="float-control" id="float-control">
+        <div class="float-toggle" id="float-toggle">
+          <span class="icon-bus">🚌</span>
+          <span>Traçador de rotas de ônibus</span>
+          <span class="caret">▾</span>
+        </div>
+        <div class="float-body">
+          <p id="float-intro">Configure a origem, o destino e os pontos no painel ao lado.</p>
+          <p>Clique em <b>✏️ Traçar</b> ao lado de uma linha, na lista à direita, pra desenhar o trajeto você mesmo — os pontos de embarque/desembarque continuam fixos.</p>
+          <div class="quick-filters">
+            <button class="filter-btn active" id="filter-all" data-filter="all">Tudo</button>
+            <button class="filter-btn" id="filter-a" data-filter="a">Só ida</button>
+            <button class="filter-btn" id="filter-b" data-filter="b">Só volta</button>
+          </div>
+          <button class="export-btn" id="export-btn">⬇ Exportar como PNG</button>
+          <div class="backup-row">
+            <button class="export-btn backup-btn" id="backup-export-btn">💾 Exportar backup</button>
+            <button class="export-btn backup-btn" id="backup-import-btn">📂 Importar backup</button>
+          </div>
+          <input type="file" id="backup-file-input" accept="application/json" style="display:none">
+          <span id="route-status"></span>
+        </div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="config-section" id="config-section">
+        <div class="config-toggle" id="config-toggle">
+          <span>⚙️ Locais e linhas</span>
+          <span class="caret">▾</span>
+        </div>
+        <div class="config-body" id="config-body">
+          <h2>Origem e destino</h2>
+          <div class="place-row" id="origin-row"></div>
+          <div class="place-row" id="destination-row"></div>
+
+          <h2>Pontos de embarque/desembarque</h2>
+          <div id="stops-list"></div>
+          <button type="button" class="mini-btn" id="add-stop-btn">+ Adicionar ponto</button>
+
+          <h2>Rótulos das direções</h2>
+          <div class="dirlabel-row">
+            <input type="text" id="dirlabel-a" maxlength="30">
+            <input type="text" id="dirlabel-b" maxlength="30">
+          </div>
+
+          <h2>Linhas</h2>
+          <button type="button" class="mini-btn" id="add-line-btn">+ Adicionar linha</button>
+        </div>
+      </div>
+
+      <h2 id="ida-header"></h2>
+      <div id="ida-container"></div>
+      <h2 id="volta-header"></h2>
+      <div id="volta-container"></div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modal-overlay">
+  <div class="modal-box" id="modal-box"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/leaflet-polylinedecorator@1.6.0/dist/leaflet.polylineDecorator.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script>
+// ================= Estado =================
+// Tudo (origem, destino, pontos, linhas, traçados manuais e cores) fica salvo no
+// localStorage do navegador. Não é o mesmo que os "Artifacts" do Claude — isso aqui é
+// uma página HTML de verdade, salva/aberta pelo próprio usuário, então localStorage
+// funciona normalmente e é o jeito certo de persistir entre sessões.
+const STORAGE_KEY = 'busRouteApp_v1';
+
+function defaultState() {
+  return {
+    originLabel: '',
+    origin: null,          // { lat, lng }
+    destinationLabel: '',
+    destination: null,     // { lat, lng }
+    stops: {},             // id -> { lat, lng, addr }
+    lines: [],             // [{ id, label, from, to, direction: 'a'|'b', color }]
+    directionLabels: { a: 'Ida', b: 'Volta' },
+    routeStore: {},        // lineId -> { points:[{lat,lng}], routed:[[lat,lng]] }
+  };
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return defaultState();
+    return { ...defaultState(), ...JSON.parse(raw) };
+  } catch (err) {
+    console.warn('Não consegui ler o estado salvo, começando do zero.', err);
+    return defaultState();
+  }
+}
+
+function saveState() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (err) {
+    console.warn('Não consegui salvar no localStorage.', err);
+  }
+}
+
+let state = loadState();
+
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+
+function genId(prefix) {
+  return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+
+function randomLineColor() {
+  const palette = ['#e6194b', '#f58231', '#9a6324', '#f032e6', '#17becf', '#1f4fd8', '#2ca02c', '#ffb300', '#000075', '#3cb44b', '#911eb4', '#008080'];
+  return palette[Math.floor(Math.random() * palette.length)];
+}
+
+// Resolve uma chave ('origin' | 'destination' | id de ponto) num objeto {lat,lng,label}.
+function getPoint(key) {
+  if (key === 'origin') return state.origin ? { lat: state.origin.lat, lng: state.origin.lng, label: state.originLabel || 'Origem' } : null;
+  if (key === 'destination') return state.destination ? { lat: state.destination.lat, lng: state.destination.lng, label: state.destinationLabel || 'Destino' } : null;
+  const s = state.stops[key];
+  return s ? { lat: s.lat, lng: s.lng, label: s.addr } : null;
+}
+
+function allLocationOptions() {
+  const opts = [];
+  if (state.origin) opts.push({ key: 'origin', label: `${state.originLabel || 'Origem'} (origem)` });
+  if (state.destination) opts.push({ key: 'destination', label: `${state.destinationLabel || 'Destino'} (destino)` });
+  Object.entries(state.stops).forEach(([id, s]) => opts.push({ key: id, label: s.addr }));
+  return opts;
+}
+
+function totalLocationCount() {
+  return (state.origin ? 1 : 0) + (state.destination ? 1 : 0) + Object.keys(state.stops).length;
+}
+
+function linesUsingKey(key) {
+  return state.lines.filter(l => l.from === key || l.to === key);
+}
+
+// ================= Mapa base =================
+// preferCanvas:true faz o Leaflet desenhar linhas/marcadores em <canvas> em vez de SVG.
+// O html2canvas captura canvas de forma muito mais confiável do que SVG posicionado via
+// transform (que é como o Leaflet move o SVG ao arrastar o mapa) — sem isso, as linhas
+// costumam sumir ou saírem deslocadas na imagem exportada.
+const DEFAULT_CENTER = [-15.78, -47.93];
+const DEFAULT_ZOOM = 4;
+const map = L.map('map', { zoomControl: true, preferCanvas: true }).setView(DEFAULT_CENTER, DEFAULT_ZOOM);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19,
+  attribution: '&copy; OpenStreetMap contributors'
+}).addTo(map);
+
+function pin(color) {
+  return L.divIcon({
+    className: '',
+    html: `<div style="width:14px;height:14px;border-radius:50% 50% 50% 0;background:${color};transform:rotate(-45deg);border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,0.4);"></div>`,
+    iconSize: [14, 14], iconAnchor: [7, 14]
+  });
+}
+
+let originMarker = null, destinationMarker = null;
+const stopMarkers = {};
+
+function renderLocationMarkers() {
+  if (originMarker) { originMarker.remove(); originMarker = null; }
+  if (destinationMarker) { destinationMarker.remove(); destinationMarker = null; }
+  if (state.origin) {
+    originMarker = L.marker([state.origin.lat, state.origin.lng], { icon: pin('#0b2340') })
+      .addTo(map).bindPopup(`<b>${escapeHtml(state.originLabel || 'Origem')}</b>`);
+  }
+  if (state.destination) {
+    destinationMarker = L.marker([state.destination.lat, state.destination.lng], { icon: pin('#0b2340') })
+      .addTo(map).bindPopup(`<b>${escapeHtml(state.destinationLabel || 'Destino')}</b>`);
+  }
+  Object.values(stopMarkers).forEach(m => m.remove());
+  Object.keys(stopMarkers).forEach(k => delete stopMarkers[k]);
+  Object.entries(state.stops).forEach(([id, s]) => {
+    stopMarkers[id] = L.circleMarker([s.lat, s.lng], { radius: 4, color: '#0b2340', weight: 1.5, fillColor: '#fff', fillOpacity: 1 })
+      .addTo(map).bindPopup(`<b>Ponto</b><br>${escapeHtml(s.addr)}`);
+  });
+}
+
+// Enquadra o mapa nos locais configurados; se não houver nenhum ainda, tenta centralizar
+// na localização atual do navegador (silenciosamente ignora se o usuário negar/indisponível).
+function fitToContent() {
+  const pts = [];
+  if (state.origin) pts.push([state.origin.lat, state.origin.lng]);
+  if (state.destination) pts.push([state.destination.lat, state.destination.lng]);
+  Object.values(state.stops).forEach(s => pts.push([s.lat, s.lng]));
+  if (pts.length) {
+    map.fitBounds(L.latLngBounds(pts).pad(0.3));
+  } else if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(
+      (pos) => map.setView([pos.coords.latitude, pos.coords.longitude], 13),
+      () => {},
+      { timeout: 4000 }
+    );
+  }
+}
+
+const layerState = {};
+const flagEls = {};
+
+function showLine(id) {
+  const st = layerState[id];
+  if (!st) return;
+  st.casing.addTo(map);
+  st.polyline.addTo(map);
+  st.decorator.addTo(map);
+}
+function hideLine(id) {
+  const st = layerState[id];
+  if (!st) return;
+  st.decorator.remove();
+  st.polyline.remove();
+  st.casing.remove();
+}
+
+// ================= Desenha uma linha a partir de um traçado JÁ roteado (manual) =================
+function buildManualLine(line, routedCoords) {
+  if (layerState[line.id]) hideLine(line.id);
+
+  const casing = L.polyline(routedCoords, { color: '#ffffff', weight: 5.5, opacity: 0.9, lineCap: 'round', lineJoin: 'round' });
+  const poly = L.polyline(routedCoords, { color: line.color, weight: 3, opacity: 1, lineCap: 'round', lineJoin: 'round' })
+    .bindTooltip(`${escapeHtml(line.label || line.id)} (traçado manual)`, { sticky: true });
+  const decorator = L.polylineDecorator(poly, {
+    patterns: [{
+      offset: '8%',
+      repeat: '15%',
+      symbol: L.Symbol.arrowHead({
+        pixelSize: 9,
+        polygon: false,
+        pathOptions: { stroke: true, color: line.color, weight: 2.4, opacity: 1 }
+      })
+    }]
+  });
+
+  layerState[line.id] = { polyline: poly, casing, decorator };
+  const cb = document.querySelector(`input[data-id="${line.id}"]`);
+  if (!cb || cb.checked) showLine(line.id);
+
+  if (flagEls[line.id]) {
+    flagEls[line.id].textContent = 'traçado manual ✓';
+    flagEls[line.id].className = 'line-flag manual';
+    flagEls[line.id].style.display = 'inline-block';
+  }
+}
+
+function removeLine(lineId) {
+  if (layerState[lineId]) { hideLine(lineId); delete layerState[lineId]; }
+  delete state.routeStore[lineId];
+  state.lines = state.lines.filter(l => l.id !== lineId);
+}
+
+// ================= Modo de desenho manual =================
+// 100% manual: o usuário clica no mapa, ponto a ponto, do embarque até o desembarque
+// (que ficam fixos). O traçado final é exatamente a linha ligando esses pontos, na
+// ordem em que foram clicados — nenhum roteador, nenhum cálculo automático.
+let drawState = null; // { lineId, points:[{lat,lng}], pointMarkers, sketchLine }
+
+const drawToolbar = document.getElementById('draw-toolbar');
+const dtTitle = document.getElementById('dt-title');
+const dtUndo = document.getElementById('dt-undo');
+const dtClear = document.getElementById('dt-clear');
+const dtSave = document.getElementById('dt-save');
+const dtCancel = document.getElementById('dt-cancel');
+const mapEl = document.getElementById('map');
+
+L.DomEvent.disableClickPropagation(drawToolbar);
+L.DomEvent.disableScrollPropagation(drawToolbar);
+
+const pickHint = document.getElementById('pick-hint');
+L.DomEvent.disableClickPropagation(pickHint);
+L.DomEvent.disableScrollPropagation(pickHint);
+
+function startDraw(lineId) {
+  if (drawState) {
+    if (!confirm('Você já está desenhando outra linha. Descartar esse traçado e começar o da nova linha?')) return;
+    cancelDraw();
+  }
+  const line = state.lines.find(l => l.id === lineId);
+  const a = line && getPoint(line.from), b = line && getPoint(line.to);
+  if (!line || !a || !b) { alert('Não achei os pontos de embarque/desembarque dessa linha.'); return; }
+
+  const saved = state.routeStore[lineId];
+  const initialPoints = (saved && saved.points) ? saved.points.map(p => ({ lat: p.lat, lng: p.lng })) : [];
+
+  drawState = {
+    lineId,
+    points: initialPoints,
+    pointMarkers: L.layerGroup().addTo(map),
+    sketchLine: L.polyline([], { color: line.color, weight: 4, opacity: 1 }).addTo(map),
+  };
+
+  hideLine(lineId);
+  mapEl.classList.add('drawing-cursor');
+  dtTitle.textContent = `Traçando linha — ${line.label}`;
+  drawToolbar.classList.add('visible');
+  redrawSketch();
+}
+
+function stopDrawUI() {
+  mapEl.classList.remove('drawing-cursor');
+  drawToolbar.classList.remove('visible');
+}
+
+function cancelDraw() {
+  if (!drawState) return;
+  const lineId = drawState.lineId;
+  drawState.pointMarkers.remove();
+  drawState.sketchLine.remove();
+  drawState = null;
+  stopDrawUI();
+  const cb = document.querySelector(`input[data-id="${lineId}"]`);
+  if (!cb || cb.checked) showLine(lineId);
+}
+
+function onDrawMapClick(e) {
+  if (!drawState) return;
+  drawState.points.push({ lat: e.latlng.lat, lng: e.latlng.lng });
+  redrawSketch();
+}
+
+function redrawSketch() {
+  if (!drawState) return;
+  const line = state.lines.find(l => l.id === drawState.lineId);
+  const a = getPoint(line.from), b = getPoint(line.to);
+  const full = [[a.lat, a.lng], ...drawState.points.map(p => [p.lat, p.lng]), [b.lat, b.lng]];
+  drawState.sketchLine.setLatLngs(full);
+
+  drawState.pointMarkers.clearLayers();
+  drawState.points.forEach((p, idx) => {
+    const marker = L.marker([p.lat, p.lng], {
+      draggable: true,
+      icon: L.divIcon({
+        className: '',
+        html: `<div style="width:12px;height:12px;border-radius:50%;background:${line.color};border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,0.4);"></div>`,
+        iconSize: [12, 12], iconAnchor: [6, 6]
+      })
+    }).bindTooltip('Arraste pra ajustar · clique pra remover', { direction: 'top', opacity: 0.85 });
+    marker.on('dragend', () => {
+      const ll = marker.getLatLng();
+      drawState.points[idx] = { lat: ll.lat, lng: ll.lng };
+      redrawSketch();
+    });
+    marker.on('click', (ev) => {
+      L.DomEvent.stopPropagation(ev);
+      drawState.points.splice(idx, 1);
+      redrawSketch();
+    });
+    drawState.pointMarkers.addLayer(marker);
+  });
+}
+
+dtUndo.addEventListener('click', () => {
+  if (!drawState || !drawState.points.length) return;
+  drawState.points.pop();
+  redrawSketch();
+});
+dtClear.addEventListener('click', () => {
+  if (!drawState) return;
+  drawState.points = [];
+  redrawSketch();
+});
+dtCancel.addEventListener('click', cancelDraw);
+
+dtSave.addEventListener('click', () => {
+  if (!drawState) return;
+  const lineId = drawState.lineId;
+  const line = state.lines.find(l => l.id === lineId);
+  const a = getPoint(line.from), b = getPoint(line.to);
+  const routed = [[a.lat, a.lng], ...drawState.points.map(p => [p.lat, p.lng]), [b.lat, b.lng]];
+
+  state.routeStore[lineId] = { points: drawState.points.map(p => ({ lat: p.lat, lng: p.lng })), routed };
+  saveState();
+
+  drawState.pointMarkers.remove();
+  drawState.sketchLine.remove();
+  drawState = null;
+  stopDrawUI();
+
+  buildManualLine(line, state.routeStore[lineId].routed);
+  renderPanel();
+});
+
+// ================= Clique único no mapa: escolhe entre "marcar local" e "desenhar linha" =================
+map.on('click', (e) => {
+  if (mapPickCallback) {
+    const cb = mapPickCallback;
+    mapPickCallback = null;
+    pickHint.classList.remove('visible');
+    mapEl.classList.remove('picking-cursor');
+    cb(e.latlng.lat, e.latlng.lng);
+    return;
+  }
+  if (drawState) onDrawMapClick(e);
+});
+
+// ================= Modal genérico (locais e linhas) =================
+const modalOverlay = document.getElementById('modal-overlay');
+const modalBox = document.getElementById('modal-box');
+let modalContext = null;
+let mapPickCallback = null;
+
+function showModal() { modalOverlay.classList.add('visible'); }
+function hideModalOnly() { modalOverlay.classList.remove('visible'); }
+function closeModal() { modalOverlay.classList.remove('visible'); modalBox.innerHTML = ''; modalContext = null; }
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && modalOverlay.classList.contains('visible')) closeModal();
+});
+
+document.getElementById('pick-hint-cancel').addEventListener('click', () => {
+  mapPickCallback = null;
+  pickHint.classList.remove('visible');
+  mapEl.classList.remove('picking-cursor');
+  showModal();
+});
+
+function startMapPick(onPicked) {
+  hideModalOnly();
+  pickHint.classList.add('visible');
+  mapEl.classList.add('picking-cursor');
+  mapPickCallback = onPicked;
+}
+
+// ---- Modal de local (origem / destino / ponto) ----
+function openPlaceModal(kind, stopId) {
+  modalContext = { kind, stopId: stopId || null };
+  let label = '', lat = '', lng = '';
+  if (kind === 'origin' && state.origin) { label = state.originLabel; lat = state.origin.lat; lng = state.origin.lng; }
+  if (kind === 'destination' && state.destination) { label = state.destinationLabel; lat = state.destination.lat; lng = state.destination.lng; }
+  if (kind === 'stop' && stopId && state.stops[stopId]) { label = state.stops[stopId].addr; lat = state.stops[stopId].lat; lng = state.stops[stopId].lng; }
+
+  const title = kind === 'origin' ? (state.origin ? 'Editar origem' : 'Definir origem')
+    : kind === 'destination' ? (state.destination ? 'Editar destino' : 'Definir destino')
+    : (stopId ? 'Editar ponto' : 'Adicionar ponto');
+  const labelHint = kind === 'stop' ? 'Endereço ou nome do ponto' : 'Nome do local';
+
+  modalBox.innerHTML = `
+    <h3>${escapeHtml(title)}</h3>
+    <label class="modal-field"><span>${escapeHtml(labelHint)}</span><input type="text" id="modal-label" value="${escapeHtml(label)}"></label>
+    <label class="modal-field"><span>Latitude</span><input type="number" step="any" id="modal-lat" value="${lat}"></label>
+    <label class="modal-field"><span>Longitude</span><input type="number" step="any" id="modal-lng" value="${lng}"></label>
+    <button type="button" class="mini-btn" id="modal-pick-map">📍 Marcar no mapa</button>
+    <div class="modal-actions">
+      <button type="button" class="mini-btn" id="modal-cancel">Cancelar</button>
+      <button type="button" class="mini-btn primary" id="modal-save">Salvar</button>
+    </div>
+  `;
+  showModal();
+  document.getElementById('modal-pick-map').addEventListener('click', () => {
+    startMapPick((lat, lng) => {
+      showModal();
+      document.getElementById('modal-lat').value = lat.toFixed(6);
+      document.getElementById('modal-lng').value = lng.toFixed(6);
+    });
+  });
+  document.getElementById('modal-cancel').addEventListener('click', closeModal);
+  document.getElementById('modal-save').addEventListener('click', savePlaceModal);
+}
+
+function savePlaceModal() {
+  const labelVal = document.getElementById('modal-label').value.trim();
+  const latVal = parseFloat(document.getElementById('modal-lat').value);
+  const lngVal = parseFloat(document.getElementById('modal-lng').value);
+  if (!labelVal) { alert('Dê um nome pra esse local.'); return; }
+  if (Number.isNaN(latVal) || Number.isNaN(lngVal)) { alert('Marque o local no mapa ou preencha latitude/longitude.'); return; }
+
+  const hadNoPoints = totalLocationCount() === 0;
+  const { kind, stopId } = modalContext;
+  if (kind === 'origin') {
+    state.originLabel = labelVal;
+    state.origin = { lat: latVal, lng: lngVal };
+  } else if (kind === 'destination') {
+    state.destinationLabel = labelVal;
+    state.destination = { lat: latVal, lng: lngVal };
+  } else if (kind === 'stop') {
+    const id = stopId || genId('s');
+    state.stops[id] = { lat: latVal, lng: lngVal, addr: labelVal };
+  }
+  saveState();
+  closeModal();
+  renderLocationMarkers();
+  renderConfigPlaces();
+  renderFloatIntro();
+  renderPanel();
+  if (hadNoPoints) fitToContent();
+}
+
+function deletePlace(kind) {
+  const affected = linesUsingKey(kind);
+  const label = kind === 'origin' ? (state.originLabel || 'a origem') : (state.destinationLabel || 'o destino');
+  let msg = `Remover ${label}?`;
+  if (affected.length) msg += ` Isso também vai excluir ${affected.length} linha(s) que usam esse local.`;
+  if (!confirm(msg)) return;
+  affected.forEach(l => removeLine(l.id));
+  if (kind === 'origin') { state.origin = null; state.originLabel = ''; }
+  else { state.destination = null; state.destinationLabel = ''; }
+  saveState();
+  renderLocationMarkers();
+  renderConfigPlaces();
+  renderFloatIntro();
+  renderPanel();
+}
+
+function deleteStop(id) {
+  const affected = linesUsingKey(id);
+  const addr = state.stops[id] ? state.stops[id].addr : 'esse ponto';
+  let msg = `Remover o ponto "${addr}"?`;
+  if (affected.length) msg += ` Isso também vai excluir ${affected.length} linha(s) que usam esse ponto.`;
+  if (!confirm(msg)) return;
+  affected.forEach(l => removeLine(l.id));
+  delete state.stops[id];
+  saveState();
+  renderLocationMarkers();
+  renderConfigPlaces();
+  renderPanel();
+}
+
+// ---- Modal de linha ----
+function openLineModal(lineId) {
+  const opts = allLocationOptions();
+  if (opts.length < 2) { alert('Cadastre pelo menos dois locais (origem, destino ou pontos) antes de criar uma linha.'); return; }
+  const existing = lineId ? state.lines.find(l => l.id === lineId) : null;
+  modalContext = { kind: 'line', lineId: lineId || null };
+  const title = existing ? 'Editar linha' : 'Adicionar linha';
+  const optionsHtml = (selected) => opts.map(o => `<option value="${escapeHtml(o.key)}" ${o.key === selected ? 'selected' : ''}>${escapeHtml(o.label)}</option>`).join('');
+
+  modalBox.innerHTML = `
+    <h3>${escapeHtml(title)}</h3>
+    <label class="modal-field"><span>Nome / código da linha</span><input type="text" id="modal-line-label" value="${escapeHtml(existing ? existing.label : '')}" placeholder="ex: Linha 100"></label>
+    <label class="modal-field"><span>De</span><select id="modal-line-from">${optionsHtml(existing ? existing.from : '')}</select></label>
+    <label class="modal-field"><span>Para</span><select id="modal-line-to">${optionsHtml(existing ? existing.to : '')}</select></label>
+    <label class="modal-field"><span>Direção</span>
+      <select id="modal-line-direction">
+        <option value="a" ${(!existing || existing.direction === 'a') ? 'selected' : ''}>${escapeHtml(state.directionLabels.a)}</option>
+        <option value="b" ${(existing && existing.direction === 'b') ? 'selected' : ''}>${escapeHtml(state.directionLabels.b)}</option>
+      </select>
+    </label>
+    <label class="modal-field"><span>Cor</span><input type="color" id="modal-line-color" value="${existing ? existing.color : randomLineColor()}"></label>
+    <div class="modal-actions">
+      <button type="button" class="mini-btn" id="modal-cancel">Cancelar</button>
+      <button type="button" class="mini-btn primary" id="modal-save">Salvar</button>
+    </div>
+  `;
+  showModal();
+  document.getElementById('modal-cancel').addEventListener('click', closeModal);
+  document.getElementById('modal-save').addEventListener('click', saveLineModal);
+}
+
+function saveLineModal() {
+  const label = document.getElementById('modal-line-label').value.trim();
+  const from = document.getElementById('modal-line-from').value;
+  const to = document.getElementById('modal-line-to').value;
+  const direction = document.getElementById('modal-line-direction').value;
+  const color = document.getElementById('modal-line-color').value;
+  if (!label) { alert('Dê um nome pra essa linha.'); return; }
+  if (!from || !to || from === to) { alert('Escolha dois locais diferentes pra "De" e "Para".'); return; }
+
+  const { lineId } = modalContext;
+  if (lineId) {
+    const line = state.lines.find(l => l.id === lineId);
+    const pointsChanged = line.from !== from || line.to !== to;
+    line.label = label; line.from = from; line.to = to; line.direction = direction; line.color = color;
+    if (pointsChanged) {
+      delete state.routeStore[lineId];
+      if (layerState[lineId]) { hideLine(lineId); delete layerState[lineId]; }
+    } else if (layerState[lineId]) {
+      layerState[lineId].polyline.setStyle({ color });
+      if (layerState[lineId].decorator && layerState[lineId].decorator.setPatterns) {
+        layerState[lineId].decorator.setPatterns([{
+          offset: '8%', repeat: '15%',
+          symbol: L.Symbol.arrowHead({ pixelSize: 9, polygon: false, pathOptions: { stroke: true, color, weight: 2.4, opacity: 1 } })
+        }]);
+      }
+    }
+  } else {
+    state.lines.push({ id: genId('l'), label, from, to, direction, color });
+  }
+  saveState();
+  closeModal();
+  renderPanel();
+}
+
+function deleteLineConfirm(id) {
+  const line = state.lines.find(l => l.id === id);
+  if (!line) return;
+  if (!confirm(`Excluir a linha "${line.label || id}"? O traçado manual dela também será apagado.`)) return;
+  removeLine(id);
+  saveState();
+  renderPanel();
+}
+
+// ================= Painel de configuração (locais) =================
+document.getElementById('config-toggle').addEventListener('click', () => {
+  document.getElementById('config-section').classList.toggle('collapsed');
+});
+document.getElementById('add-stop-btn').addEventListener('click', () => openPlaceModal('stop'));
+document.getElementById('add-line-btn').addEventListener('click', () => openLineModal());
+document.getElementById('config-body').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-action]');
+  if (!btn) return;
+  const { action, kind, id } = btn.dataset;
+  if (kind === 'origin' || kind === 'destination') {
+    if (action === 'edit') openPlaceModal(kind);
+    if (action === 'delete') deletePlace(kind);
+  } else if (kind === 'stop') {
+    if (action === 'edit') openPlaceModal('stop', id);
+    if (action === 'delete') deleteStop(id);
+  }
+});
+document.getElementById('dirlabel-a').addEventListener('input', (e) => {
+  state.directionLabels.a = e.target.value || 'Ida';
+  saveState();
+  renderPanel();
+});
+document.getElementById('dirlabel-b').addEventListener('input', (e) => {
+  state.directionLabels.b = e.target.value || 'Volta';
+  saveState();
+  renderPanel();
+});
+
+function renderConfigPlaces() {
+  const originRow = document.getElementById('origin-row');
+  originRow.innerHTML = state.origin
+    ? `<div class="place-info"><span class="place-label">${escapeHtml(state.originLabel || 'Origem')}</span><span class="place-coords">${state.origin.lat.toFixed(5)}, ${state.origin.lng.toFixed(5)}</span></div>
+       <div class="place-actions"><button type="button" class="mini-btn" data-kind="origin" data-action="edit">✏️ Editar</button><button type="button" class="mini-btn" data-kind="origin" data-action="delete">🗑</button></div>`
+    : `<div class="place-info"><span class="place-label placeholder">Origem não definida</span></div>
+       <div class="place-actions"><button type="button" class="mini-btn" data-kind="origin" data-action="edit">+ Definir origem</button></div>`;
+
+  const destRow = document.getElementById('destination-row');
+  destRow.innerHTML = state.destination
+    ? `<div class="place-info"><span class="place-label">${escapeHtml(state.destinationLabel || 'Destino')}</span><span class="place-coords">${state.destination.lat.toFixed(5)}, ${state.destination.lng.toFixed(5)}</span></div>
+       <div class="place-actions"><button type="button" class="mini-btn" data-kind="destination" data-action="edit">✏️ Editar</button><button type="button" class="mini-btn" data-kind="destination" data-action="delete">🗑</button></div>`
+    : `<div class="place-info"><span class="place-label placeholder">Destino não definido</span></div>
+       <div class="place-actions"><button type="button" class="mini-btn" data-kind="destination" data-action="edit">+ Definir destino</button></div>`;
+
+  const stopsList = document.getElementById('stops-list');
+  const stopEntries = Object.entries(state.stops);
+  stopsList.innerHTML = stopEntries.length
+    ? stopEntries.map(([id, s]) => `
+        <div class="place-row">
+          <div class="place-info"><span class="place-label">${escapeHtml(s.addr)}</span><span class="place-coords">${s.lat.toFixed(5)}, ${s.lng.toFixed(5)}</span></div>
+          <div class="place-actions"><button type="button" class="mini-btn" data-kind="stop" data-action="edit" data-id="${id}">✏️</button><button type="button" class="mini-btn" data-kind="stop" data-action="delete" data-id="${id}">🗑</button></div>
+        </div>`).join('')
+    : `<p class="config-empty">Nenhum ponto cadastrado ainda.</p>`;
+}
+
+function renderFloatIntro() {
+  const introEl = document.getElementById('float-intro');
+  introEl.textContent = (state.origin && state.destination)
+    ? `${state.originLabel || 'Origem'} ↔ ${state.destinationLabel || 'Destino'}`
+    : 'Configure a origem, o destino e os pontos no painel ao lado.';
+}
+
+function updateFilterButtonLabels() {
+  document.getElementById('filter-a').textContent = `Só ${state.directionLabels.a}`;
+  document.getElementById('filter-b').textContent = `Só ${state.directionLabels.b}`;
+}
+
+function groupTagHtml(direction) {
+  if (!(state.origin && state.destination)) return '';
+  const originTxt = escapeHtml(state.originLabel || 'origem');
+  const destTxt = escapeHtml(state.destinationLabel || 'destino');
+  return direction === 'a'
+    ? `<span class="group-tag">${originTxt} → ${destTxt}</span>`
+    : `<span class="group-tag">${destTxt} → ${originTxt}</span>`;
+}
+
+// ================= Painel lateral (linhas) =================
+function renderPanel() {
+  document.getElementById('ida-header').innerHTML = `${escapeHtml(state.directionLabels.a)} ${groupTagHtml('a')}`;
+  document.getElementById('volta-header').innerHTML = `${escapeHtml(state.directionLabels.b)} ${groupTagHtml('b')}`;
+  updateFilterButtonLabels();
+
+  const idaContainer = document.getElementById('ida-container');
+  const voltaContainer = document.getElementById('volta-container');
+  idaContainer.innerHTML = '';
+  voltaContainer.innerHTML = '';
+
+  const linesA = state.lines.filter(l => l.direction === 'a');
+  const linesB = state.lines.filter(l => l.direction === 'b');
+  if (!linesA.length) idaContainer.innerHTML = `<p class="config-empty">Nenhuma linha em "${escapeHtml(state.directionLabels.a)}" ainda.</p>`;
+  if (!linesB.length) voltaContainer.innerHTML = `<p class="config-empty">Nenhuma linha em "${escapeHtml(state.directionLabels.b)}" ainda.</p>`;
+
+  state.lines.forEach(l => {
+    const wrap = document.createElement('div');
+    const row = document.createElement('label');
+    row.className = 'line-row';
+    const fromPoint = getPoint(l.from);
+    const toPoint = getPoint(l.to);
+    const subLabel = `${fromPoint ? escapeHtml(fromPoint.label) : '(local removido)'} → ${toPoint ? escapeHtml(toPoint.label) : '(local removido)'}`;
+    row.innerHTML = `
+      <input type="checkbox" checked data-id="${l.id}">
+      <span class="swatch-wrap">
+        <span class="swatch-display" data-swatch-id="${l.id}" style="background:${l.color}"></span>
+        <input type="color" class="swatch-picker" data-color-id="${l.id}" value="${l.color}" title="Cor de ${escapeHtml(l.label)}">
+      </span>
+      <span class="line-text"><b>${escapeHtml(l.label)}</b><span class="line-sub">${subLabel}</span><span class="line-flag" style="display:none"></span></span>
+    `;
+    wrap.appendChild(row);
+
+    const actions = document.createElement('div');
+    actions.className = 'line-row-actions';
+    const hasManual = !!(state.routeStore[l.id] && Array.isArray(state.routeStore[l.id].routed) && state.routeStore[l.id].routed.length >= 2);
+    actions.innerHTML = `
+      <button type="button" class="mini-btn" data-draw-id="${l.id}">${hasManual ? '🔁 Redesenhar' : '✏️ Traçar'}</button>
+      <button type="button" class="mini-btn" data-edit-line-id="${l.id}">⚙️ Editar</button>
+      <button type="button" class="mini-btn" data-delete-line-id="${l.id}">❌ Excluir</button>
+    `;
+    wrap.appendChild(actions);
+
+    (l.direction === 'a' ? idaContainer : voltaContainer).appendChild(wrap);
+    flagEls[l.id] = row.querySelector('.line-flag');
+    if (!hasManual) {
+      flagEls[l.id].textContent = 'ainda não desenhada';
+      flagEls[l.id].className = 'line-flag reta';
+      flagEls[l.id].style.display = 'inline-block';
+    }
+
+    row.querySelector('input[type=checkbox]').addEventListener('change', (e) => {
+      if (e.target.checked) showLine(l.id); else hideLine(l.id);
+    });
+    row.querySelector('input[type=color]').addEventListener('input', (e) => setLineColor(l.id, e.target.value));
+    actions.querySelector('[data-draw-id]').addEventListener('click', () => startDraw(l.id));
+    actions.querySelector('[data-edit-line-id]').addEventListener('click', () => openLineModal(l.id));
+    actions.querySelector('[data-delete-line-id]').addEventListener('click', () => deleteLineConfirm(l.id));
+  });
+}
+
+function setLineColor(lineId, color) {
+  const line = state.lines.find(l => l.id === lineId);
+  if (!line) return;
+  line.color = color;
+  const swatchDisplay = document.querySelector(`.swatch-display[data-swatch-id="${lineId}"]`);
+  if (swatchDisplay) swatchDisplay.style.background = color;
+  const st = layerState[lineId];
+  if (st) {
+    st.polyline.setStyle({ color });
+    if (st.decorator && st.decorator.setPatterns) {
+      st.decorator.setPatterns([{
+        offset: '8%', repeat: '15%',
+        symbol: L.Symbol.arrowHead({ pixelSize: 9, polygon: false, pathOptions: { stroke: true, color, weight: 2.4, opacity: 1 } })
+      }]);
+    }
+  }
+  saveState();
+}
+
+// ================= Filtros rápidos: Tudo / Só ida / Só volta =================
+const filterButtons = {
+  all: document.getElementById('filter-all'),
+  a: document.getElementById('filter-a'),
+  b: document.getElementById('filter-b'),
+};
+function applyFilter(filter) {
+  state.lines.forEach(l => {
+    const cb = document.querySelector(`input[data-id="${l.id}"]`);
+    if (!cb) return;
+    const shouldShow = (filter === 'all') || (l.direction === filter);
+    if (cb.checked !== shouldShow) {
+      cb.checked = shouldShow;
+      cb.dispatchEvent(new Event('change'));
+    }
+  });
+  Object.entries(filterButtons).forEach(([key, btn]) => btn.classList.toggle('active', key === filter));
+}
+Object.entries(filterButtons).forEach(([key, btn]) => {
+  btn.addEventListener('click', (e) => { e.stopPropagation(); applyFilter(key); });
+});
+
+// ================= Controle flutuante: expandir/colapsar =================
+const floatControl = document.getElementById('float-control');
+L.DomEvent.disableClickPropagation(floatControl);
+const floatToggle = document.getElementById('float-toggle');
+floatToggle.addEventListener('click', () => floatControl.classList.toggle('collapsed'));
+
+function getVisibleLineBounds() {
+  let combined = null;
+  state.lines.forEach(l => {
+    const cb = document.querySelector(`input[data-id="${l.id}"]`);
+    const st = layerState[l.id];
+    if (cb && cb.checked && st) {
+      const lb = st.polyline.getBounds();
+      if (lb.isValid()) combined = combined ? combined.extend(lb) : L.latLngBounds(lb.getSouthWest(), lb.getNorthEast());
+    }
+  });
+  return combined;
+}
+
+function waitMapSettle(extraDelayMs) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => { if (!done) { done = true; setTimeout(resolve, extraDelayMs); } };
+    map.once('moveend', finish);
+    setTimeout(finish, 900);
+  });
+}
+
+// ================= Exportar como imagem =================
+document.getElementById('export-btn').addEventListener('click', async (e) => {
+  e.stopPropagation();
+  const btn = document.getElementById('export-btn');
+  const original = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '⏳ Enquadrando trajeto...';
+
+  const originalCenter = map.getCenter();
+  const originalZoom = map.getZoom();
+  const visBounds = getVisibleLineBounds();
+  let routePixelBox = null;
+  let mapWidthCss = 0, mapHeightCss = 0;
+
+  const idaHeader = document.getElementById('ida-header');
+  const idaContainerEl = document.getElementById('ida-container');
+  const voltaHeader = document.getElementById('volta-header');
+  const voltaContainerEl = document.getElementById('volta-container');
+  const idaHasVisible = state.lines.some(l => l.direction === 'a' && document.querySelector(`input[data-id="${l.id}"]`)?.checked);
+  const voltaHasVisible = state.lines.some(l => l.direction === 'b' && document.querySelector(`input[data-id="${l.id}"]`)?.checked);
+  if (!idaHasVisible) { idaHeader.style.display = 'none'; idaContainerEl.style.display = 'none'; }
+  if (!voltaHasVisible) { voltaHeader.style.display = 'none'; voltaContainerEl.style.display = 'none'; }
+
+  try {
+    const mapDivEl = document.getElementById('map');
+
+    if (visBounds && visBounds.isValid()) {
+      map.fitBounds(visBounds, { animate: false, padding: [24, 24] });
+      await waitMapSettle(450);
+
+      const nw = map.latLngToContainerPoint(visBounds.getNorthWest());
+      const se = map.latLngToContainerPoint(visBounds.getSouthEast());
+      routePixelBox = {
+        minX: Math.min(nw.x, se.x), maxX: Math.max(nw.x, se.x),
+        minY: Math.min(nw.y, se.y), maxY: Math.max(nw.y, se.y),
+      };
+      mapWidthCss = mapDivEl.clientWidth;
+      mapHeightCss = mapDivEl.clientHeight;
+    }
+
+    btn.textContent = '⏳ Gerando imagem...';
+    const target = document.querySelector('.layout');
+    const sourceCanvas = await html2canvas(target, {
+      useCORS: true, allowTaint: true, backgroundColor: '#f4f7f6',
+      scale: Math.min(2, window.devicePixelRatio || 1)
+    });
+
+    let finalCanvas = sourceCanvas;
+
+    if (routePixelBox) {
+      const usedScale = sourceCanvas.width / target.clientWidth;
+      const marginPx = 30;
+
+      const cropX0 = Math.max(0, routePixelBox.minX - marginPx);
+      const cropY0 = Math.max(0, routePixelBox.minY - marginPx);
+      const cropX1 = Math.min(mapWidthCss, routePixelBox.maxX + marginPx);
+      const cropY1 = Math.min(mapHeightCss, routePixelBox.maxY + marginPx);
+
+      const sx = Math.round(cropX0 * usedScale);
+      const sy = Math.round(cropY0 * usedScale);
+      const sw = Math.round((cropX1 - cropX0) * usedScale);
+      const sh = Math.round((cropY1 - cropY0) * usedScale);
+
+      const panelXStart = Math.round(mapWidthCss * usedScale);
+      const panelWidth = sourceCanvas.width - panelXStart;
+      const panelHeight = sourceCanvas.height;
+
+      if (sw > 0 && sh > 0) {
+        const outWidth = sw + panelWidth;
+        const outHeight = Math.max(sh, panelHeight);
+
+        finalCanvas = document.createElement('canvas');
+        finalCanvas.width = outWidth;
+        finalCanvas.height = outHeight;
+        const ctx = finalCanvas.getContext('2d');
+        ctx.fillStyle = '#f4f7f6';
+        ctx.fillRect(0, 0, outWidth, outHeight);
+        ctx.drawImage(sourceCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+        ctx.drawImage(sourceCanvas, panelXStart, 0, panelWidth, panelHeight, sw, 0, panelWidth, panelHeight);
+      }
+    }
+
+    const link = document.createElement('a');
+    link.download = 'mapa-rota-onibus.png';
+    link.href = finalCanvas.toDataURL('image/png');
+    link.click();
+  } catch (e2) {
+    console.error(e2);
+    alert('Não consegui gerar a imagem automaticamente. Como alternativa, use a captura de tela do seu sistema (Windows: Win+Shift+S · Mac: Cmd+Shift+4).');
+  } finally {
+    map.setView(originalCenter, originalZoom, { animate: false });
+    idaHeader.style.display = '';
+    idaContainerEl.style.display = '';
+    voltaHeader.style.display = '';
+    voltaContainerEl.style.display = '';
+    btn.disabled = false;
+    btn.textContent = original;
+  }
+});
+
+// ================= Backup: exportar/importar todo o estado como arquivo .json =================
+// Independente do localStorage: serve pra levar a configuração (locais, linhas e traçados)
+// pra outro navegador/computador, ou só ter uma cópia de segurança fora do navegador.
+function exportBackup() {
+  const payload = { app: 'busRouteApp', version: 1, exportedAt: new Date().toISOString(), state };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  const stamp = new Date().toISOString().slice(0, 10);
+  link.download = `backup-rota-onibus-${stamp}.json`;
+  link.href = url;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function importBackupFromFile(file) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    let parsed;
+    try {
+      parsed = JSON.parse(reader.result);
+    } catch (err) {
+      alert('Esse arquivo não é um backup JSON válido.');
+      return;
+    }
+    const incoming = parsed && parsed.state ? parsed.state : (parsed && Array.isArray(parsed.lines) ? parsed : null);
+    if (!incoming) { alert('Não encontrei dados de configuração dentro desse arquivo.'); return; }
+    if (!confirm('Importar esse backup vai SUBSTITUIR toda a configuração atual (locais, linhas e traçados). Continuar?')) return;
+
+    Object.keys(layerState).forEach(id => { hideLine(id); delete layerState[id]; });
+    state = { ...defaultState(), ...incoming };
+    saveState();
+    init();
+  };
+  reader.onerror = () => alert('Não consegui ler esse arquivo.');
+  reader.readAsText(file);
+}
+
+document.getElementById('backup-export-btn').addEventListener('click', (e) => { e.stopPropagation(); exportBackup(); });
+const backupFileInput = document.getElementById('backup-file-input');
+document.getElementById('backup-import-btn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  backupFileInput.value = '';
+  backupFileInput.click();
+});
+backupFileInput.addEventListener('click', (e) => e.stopPropagation());
+backupFileInput.addEventListener('change', (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (file) importBackupFromFile(file);
+});
+
+// ================= Inicialização =================
+const statusEl = document.getElementById('route-status');
+
+function init() {
+  renderLocationMarkers();
+  renderConfigPlaces();
+  document.getElementById('dirlabel-a').value = state.directionLabels.a;
+  document.getElementById('dirlabel-b').value = state.directionLabels.b;
+  renderFloatIntro();
+  renderPanel();
+  fitToContent();
+
+  if (totalLocationCount() > 0) document.getElementById('config-section').classList.add('collapsed');
+  else document.getElementById('config-section').classList.remove('collapsed');
+
+  const manualLines = state.lines.filter(l => state.routeStore[l.id] && Array.isArray(state.routeStore[l.id].routed) && state.routeStore[l.id].routed.length >= 2);
+  if (!manualLines.length) { statusEl.textContent = ''; return; }
+  statusEl.textContent = 'Carregando traçados salvos…';
+  Promise.allSettled(manualLines.map(l => buildManualLine(l, state.routeStore[l.id].routed))).then(() => { statusEl.textContent = ''; });
+}
+init();
+</script>
+</body>
+</html>

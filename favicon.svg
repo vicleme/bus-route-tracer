@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#12315c"/>
+      <stop offset="1" stop-color="#0b2340"/>
+    </linearGradient>
+  </defs>
+
+  <!-- background -->
+  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
+
+  <!-- dotted traced route -->
+  <path d="M10 40 C 18 18, 30 46, 44 22" fill="none" stroke="#f4f7f6"
+        stroke-width="3" stroke-linecap="round" stroke-dasharray="0.1 7.5" opacity="0.85"/>
+
+  <!-- route pin -->
+  <circle cx="10" cy="40" r="3.4" fill="#f4f7f6"/>
+  <circle cx="44" cy="22" r="3.4" fill="#f4f7f6"/>
+
+  <!-- bus body -->
+  <g transform="translate(30 32)">
+    <rect x="-15" y="-9" width="30" height="18" rx="4" fill="#f4f7f6"/>
+    <rect x="-15" y="-9" width="30" height="7" rx="3" fill="#ffb703"/>
+    <rect x="-11.5" y="-1" width="7" height="6" rx="1" fill="#12315c"/>
+    <rect x="-1.5" y="-1" width="7" height="6" rx="1" fill="#12315c"/>
+    <rect x="8.5" y="-1" width="4.5" height="6" rx="1" fill="#12315c"/>
+    <circle cx="-8" cy="10" r="3.4" fill="#0b2340"/>
+    <circle cx="8" cy="10" r="3.4" fill="#0b2340"/>
+    <circle cx="-8" cy="10" r="1.4" fill="#f4f7f6"/>
+    <circle cx="8" cy="10" r="1.4" fill="#f4f7f6"/>
+  </g>
+</svg>

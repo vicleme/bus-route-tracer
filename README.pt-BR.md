@@ -71,6 +71,14 @@ navegador, ou para levar sua configuração para outro dispositivo), e
 é um backup real — um trajeto casa-faculdade com 9 linhas de ônibus entre 9
 paradas — que você pode importar pra ver o app já populado com dados reais.
 
+Veja como fica a exportação em PNG com esses dados carregados — ida (casa →
+faculdade) à esquerda, volta (faculdade → casa) à direita:
+
+<p>
+  <img src="./examples/casa-fatec-ida.png" alt="Rotas de ida: casa para a faculdade" width="49%">
+  <img src="./examples/fatec-casa-volta.png" alt="Rotas de volta: faculdade para casa" width="49%">
+</p>
+
 ## Stack técnica
 
 - JavaScript, HTML e CSS puros — sem framework, sem ferramentas de build.

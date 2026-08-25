@@ -64,6 +64,14 @@ setup to another device), and **Import backup** to restore it.
 is a real-world backup — a home-to-college commute with 9 bus lines across
 9 stops — that you can import to see the app populated with actual data.
 
+Here's what the PNG export looks like with that data loaded — outbound (home
+→ college) on the left, return (college → home) on the right:
+
+<p>
+  <img src="./examples/casa-fatec-ida.png" alt="Outbound routes: home to college" width="49%">
+  <img src="./examples/fatec-casa-volta.png" alt="Return routes: college to home" width="49%">
+</p>
+
 ## Tech stack
 
 - Vanilla JavaScript, HTML, CSS — no framework, no build tooling.
